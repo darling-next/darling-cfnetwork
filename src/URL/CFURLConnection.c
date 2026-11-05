@@ -68,7 +68,7 @@ static int s_managerLoopWokeUp;
 
 static void *CFURLConnectionManager(void *ctx);
 static int standardizePath(UniChar *base, int baseLength, const UniChar *redirect, int redirectLength);
-static void setProxy(CFReadStreamRef stream);
+static void setProxy(CFReadStreamRef stream, CFURLRequestRef request);
 static void unscheduleFromRunLoops(struct _CFURLConnection *connection);
 static void broadcastConnectionState(struct _CFURLConnection *connection, Boolean invalidateConnection);
 
@@ -651,6 +651,9 @@ static void readStreamEvent(CFReadStreamRef stream, CFStreamEventType type, void
                             }
 
                             CFMutableURLRequestRef redirectRequest = (CFMutableURLRequestRef)CFURLRequestCreate(kCFAllocatorDefault, redirectURL, CFURLRequestGetCachePolicy(originalRequest), CFURLRequestGetTimeout(originalRequest));
+                            _CFURLSetMutable(redirectRequest, true);
+                            CFURLRequestSetProxySettings(redirectRequest, _CFURLRequestGetProxySettings(connection->request));
+                            _CFURLSetMutable(redirectRequest, false);
                             CFRelease(connection->request);
                             CFRelease(redirectURL);
 
@@ -684,7 +687,7 @@ static void readStreamEvent(CFReadStreamRef stream, CFStreamEventType type, void
                                 connection->replacementStream = CFReadStreamCreateForHTTPRequest(kCFAllocatorDefault, connection->message);
                                 CFRelease(connection->message);
 
-                                setProxy(connection->replacementStream);
+                                setProxy(connection->replacementStream, connection->request);
                                 if (!setSessionStreamPolicy(connection, connection->replacementStream) ||
                                     (connection->socketHostOverride &&
                                      !setSocketHostOverride(connection->replacementStream, connection->request,
@@ -871,7 +874,7 @@ CFURLConnectionRef CFURLConnectionCreate(CFAllocatorRef allocator, CFURLRequestR
     kCFStreamEventErrorOccurred |
     kCFStreamEventEndEncountered;
 
-    setProxy(connection->stream);
+    setProxy(connection->stream, connection->request);
 
     CFStreamClientContext clientContext = {
         .version = 0,
@@ -1461,12 +1464,13 @@ static int standardizePath(UniChar *base, int baseLength, const UniChar *redirec
     }
 }
 
-static void setProxy(CFReadStreamRef stream) {
+static void setProxy(CFReadStreamRef stream, CFURLRequestRef request) {
     if (!stream) {
         return;
     }
 
-    CFDictionaryRef proxySettings = CFNetworkCopySystemProxySettings();
+    CFDictionaryRef requestSettings = _CFURLRequestGetProxySettings(request);
+    CFDictionaryRef proxySettings = requestSettings ? CFRetain(requestSettings) : CFNetworkCopySystemProxySettings();
     if (proxySettings) {
         CFReadStreamSetProperty(stream, kCFStreamPropertyHTTPProxy, proxySettings);
         CFRelease(proxySettings);

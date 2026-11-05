@@ -36,6 +36,7 @@ struct _CFURLRequest {
 
     CFDataRef _body;
     CFReadStreamRef _stream;
+    CFDictionaryRef _proxySettings;
 
     CFURLRequestCachePolicy _cachePolicy;
     CFURLRequestNetworkServiceType _serviceType;
@@ -63,6 +64,9 @@ static void __CFURLRequestDeallocate(CFTypeRef cf) {
     }
     if (request->_values) {
         CFRelease(request->_values);
+    }
+    if (request->_proxySettings) {
+        CFRelease(request->_proxySettings);
     }
 }
 
@@ -235,6 +239,7 @@ CFURLRequestRef CFURLRequestCreate(CFAllocatorRef allocator, CFURLRef url, CFURL
     request->_keys = CFArrayCreateMutable(allocator, 0, &kCFTypeArrayCallBacks);
     request->_values = CFArrayCreateMutable(allocator, 0, &kCFTypeArrayCallBacks);
     request->_shouldUseHTTPPipelining = false;
+    request->_proxySettings = NULL;
     return (CFURLRequestRef)request;
 }
 
@@ -395,6 +400,7 @@ CFMutableURLRequestRef CFURLRequestCreateMutableCopy(CFAllocatorRef allocator, C
     newReq->_version = CFStringCreateCopy(allocator, request->_version);
     newReq->_keys = CFArrayCreateMutableCopy(allocator, 0, request->_keys);
     newReq->_values = CFArrayCreateMutableCopy(allocator, 0, request->_values);
+    newReq->_proxySettings = request->_proxySettings ? CFRetain(request->_proxySettings) : NULL;
     
     if (request->_body == NULL) {
         newReq->_body = NULL;
@@ -419,6 +425,29 @@ CFMutableURLRequestRef CFURLRequestCreateMutableCopy(CFAllocatorRef allocator, C
     newReq->_mutable = true;
 
     return (CFMutableURLRequestRef)newReq;
+}
+
+/*
+ * The vendored Apportable request model, darling-cfnetwork master and the
+ * sibling fork have no request proxy setter to reuse. Native CFNetwork's
+ * x86_64 setter takes request/dictionary, has no return value, releases the old
+ * dictionary and uses CFDictionaryCreateCopy for a non-NULL replacement.
+ * Keep NULL (inherit system settings) distinct from an empty dictionary
+ * (explicitly no proxies); the existing HTTP stream resolves these settings.
+ */
+void CFURLRequestSetProxySettings(CFMutableURLRequestRef request, CFDictionaryRef settings) {
+    if (!request->_mutable) {
+        return;
+    }
+    CFDictionaryRef replacement = settings ? CFDictionaryCreateCopy(CFGetAllocator(request), settings) : NULL;
+    if (request->_proxySettings) {
+        CFRelease(request->_proxySettings);
+    }
+    request->_proxySettings = replacement;
+}
+
+CFDictionaryRef _CFURLRequestGetProxySettings(CFURLRequestRef request) {
+    return request->_proxySettings;
 }
 
 Boolean CFURLRequestSetURL(CFMutableURLRequestRef request, CFURLRef url) {
@@ -708,6 +737,11 @@ CFURLRequestRef _CFURLRequestCreateFromParcel(CFAllocatorRef allocator, CFProper
     PARCEL_GET_ENUM(parcel, request->_cachePolicy, "cachePolicy");
     PARCEL_GET_ENUM(parcel, request->_serviceType, "serviceType");
 
+    CFDictionaryRef proxySettings = NULL;
+    PARCEL_GET_RETAINED_OBJECT(parcel, CFDictionary, proxySettings, "proxySettings");
+    request->_proxySettings = proxySettings ? CFDictionaryCreateCopy(allocator, proxySettings) : NULL;
+    if (proxySettings) CFRelease(proxySettings);
+
     CFArrayRef keys = NULL;
     PARCEL_GET_RETAINED_OBJECT(parcel, CFArray, keys, "keys");
     if (keys) {
@@ -748,6 +782,7 @@ CFPropertyListRef _CFURLRequestCreateParcel(CFURLRequestRef request) {
     PARCEL_SET_NUMBER(parcel, Double, double, request->_timeout, "timeout");
     PARCEL_SET_ENUM(parcel, request->_cachePolicy, "cachePolicy");
     PARCEL_SET_ENUM(parcel, request->_serviceType, "serviceType");
+    PARCEL_SET_OBJECT(parcel, request->_proxySettings, "proxySettings");
 
     return parcel;
 }

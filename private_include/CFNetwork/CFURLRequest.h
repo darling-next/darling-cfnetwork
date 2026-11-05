@@ -67,6 +67,10 @@ CFMutableURLRequestRef CFURLRequestCreateMutableCopy(CFAllocatorRef allocator, C
 Boolean CFURLRequestSetURL(CFMutableURLRequestRef request, CFURLRef url);
 Boolean CFURLRequestSetCachePolicy(CFMutableURLRequestRef request, CFURLRequestCachePolicy policy);
 Boolean CFURLRequestSetTimeout(CFMutableURLRequestRef request, CFTimeInterval timeout);
+/* NULL restores system policy; an empty dictionary explicitly disables proxies. */
+void CFURLRequestSetProxySettings(CFMutableURLRequestRef request, CFDictionaryRef settings);
+/* Borrowed request policy for the connection transport. */
+CFDictionaryRef _CFURLRequestGetProxySettings(CFURLRequestRef request);
 Boolean CFURLRequestSetMainDocumentURL(CFMutableURLRequestRef request, CFURLRef url);
 Boolean CFURLRequestSetNetworkServiceType(CFMutableURLRequestRef request, CFURLRequestNetworkServiceType type);
 Boolean CFURLRequestSetAllowsCellularAccess(CFMutableURLRequestRef request, Boolean allowed);
